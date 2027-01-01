@@ -1,5 +1,5 @@
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import {
   Zap,
@@ -27,6 +27,8 @@ import type { MemoryStats } from './game/MemoryScene';
 
 import {
   getTopScores,
+  getPlayerStats,
+  submitScore,
   type GameMode,
   type LeaderboardEntry
 } from './lib/leaderboard';
@@ -78,20 +80,19 @@ export default function App() {
   const nickname = profile?.username ?? 'PLAYER';
 
   const [stats, setStats] = useState<GameStats>(initialStats);
+
   const [memoryStats, setMemoryStats] =
     useState<MemoryStats>(initialMemoryStats);
 
   const [soundEnabled, setSoundEnabled] = useState(true);
 
-  const [bestScore, setBestScore] = useState(() => {
-    return Number(localStorage.getItem('clutch-arena-best') || 0);
-  });
+  // PERSONAL BESTS
 
-  const [bestMemoryScore, setBestMemoryScore] = useState(() => {
-    return Number(
-      localStorage.getItem('clutch-arena-memory-best') || 0
-    );
-  });
+  const [bestScore, setBestScore] = useState(0);
+  const [bestMemoryScore, setBestMemoryScore] = useState(0);
+
+  // Prevent duplicate score submissions.
+  const scoreSubmittedRef = useRef(false);
 
   // LEADERBOARD
 
@@ -139,8 +140,6 @@ export default function App() {
       setProfile(data as PlayerProfile);
     }
 
-    // Listen for login, logout and session changes.
-
     const {
       data: { subscription }
     } = supabase.auth.onAuthStateChange((_event, session) => {
@@ -156,8 +155,6 @@ export default function App() {
       }
     });
 
-    // Restore existing login session.
-
     supabase.auth.getSession().then(({ data, error }) => {
       if (!active) return;
 
@@ -166,6 +163,7 @@ export default function App() {
       }
 
       const id = data.session?.user.id ?? null;
+
       setUserId(id);
 
       if (id) {
@@ -180,6 +178,49 @@ export default function App() {
       subscription.unsubscribe();
     };
   }, []);
+
+  // LOAD PLAYER PERSONAL BESTS FROM SUPABASE
+
+  useEffect(() => {
+    let active = true;
+
+    async function loadPersonalBests() {
+      if (!userId) {
+        setBestScore(0);
+        setBestMemoryScore(0);
+        return;
+      }
+
+      const result = await getPlayerStats();
+
+      if (!active) return;
+
+      if (result.error) {
+        console.error(
+          'Could not load personal bests:',
+          result.error
+        );
+        return;
+      }
+
+      const reflexStats = result.data.find(
+        (entry) => entry.game_mode === 'reflex'
+      );
+
+      const memoryStats = result.data.find(
+        (entry) => entry.game_mode === 'memory'
+      );
+
+      setBestScore(reflexStats?.best_score ?? 0);
+      setBestMemoryScore(memoryStats?.best_score ?? 0);
+    }
+
+    void loadPersonalBests();
+
+    return () => {
+      active = false;
+    };
+  }, [userId]);
 
   // LOGOUT
 
@@ -201,6 +242,9 @@ export default function App() {
   const startGame = (selectedMode: GameMode) => {
     setMode(selectedMode);
     setSubmitMessage('');
+
+    // Allow one submission for the new round.
+    scoreSubmittedRef.current = false;
 
     if (selectedMode === 'reflex') {
       setStats({ ...initialStats });
@@ -226,44 +270,91 @@ export default function App() {
     setLeaderboardLoading(false);
   };
 
+  // SUBMIT SCORE TO SUPABASE
+
+  const submitFinishedScore = async (
+    gameMode: GameMode,
+    score: number,
+    level: number
+  ) => {
+    setSubmitMessage('Submitting your score to the global leaderboard...');
+
+    try {
+      const result = await submitScore(
+        gameMode,
+        score,
+        level
+      );
+
+      if (!result.success) {
+        setSubmitMessage(
+          `Score submission failed: ${result.error ?? 'Please try again.'}`
+        );
+        return;
+      }
+
+      setSubmitMessage(
+        'Your score was successfully submitted to the global leaderboard!'
+      );
+
+      // Refresh personal bests from the database.
+      const statsResult = await getPlayerStats();
+
+      if (!statsResult.error) {
+        const reflexStats = statsResult.data.find(
+          (entry) => entry.game_mode === 'reflex'
+        );
+
+        const memoryStats = statsResult.data.find(
+          (entry) => entry.game_mode === 'memory'
+        );
+
+        setBestScore(reflexStats?.best_score ?? 0);
+        setBestMemoryScore(memoryStats?.best_score ?? 0);
+      }
+    } catch (error) {
+      console.error('Score submission error:', error);
+
+      setSubmitMessage(
+        'Something went wrong while submitting your score.'
+      );
+    }
+  };
+
   // REFLEX GAME FINISH
 
   const finishReflexGame = (finalStats: GameStats) => {
+    // Prevent accidental duplicate submissions.
+    if (scoreSubmittedRef.current) return;
+
+    scoreSubmittedRef.current = true;
+
     setStats(finalStats);
     setPhase('finished');
 
-    setSubmitMessage(
-      'Score recorded locally. Secure leaderboard submission is being configured.'
+    void submitFinishedScore(
+      'reflex',
+      finalStats.score,
+      1
     );
-
-    if (finalStats.score > bestScore) {
-      setBestScore(finalStats.score);
-
-      localStorage.setItem(
-        'clutch-arena-best',
-        String(finalStats.score)
-      );
-    }
   };
 
   // MEMORY GAME FINISH
 
   const finishMemoryGame = (finalStats: MemoryStats) => {
+    // Prevent accidental duplicate submissions.
+    if (scoreSubmittedRef.current) return;
+
+    scoreSubmittedRef.current = true;
+
     setMemoryStats(finalStats);
     setPhase('finished');
 
-    setSubmitMessage(
-      'Score recorded locally. Secure leaderboard submission is being configured.'
+    void submitFinishedScore(
+      'memory',
+      finalStats.score,
+      finalStats.level
     );
-
-    if (finalStats.score > bestMemoryScore) {
-      setBestMemoryScore(finalStats.score);
-
-      localStorage.setItem(
-        'clutch-arena-memory-best',
-        String(finalStats.score)
-      );
-    }
   };
 
   // BACK TO HOME
@@ -721,7 +812,7 @@ export default function App() {
 
           </div>
 
-          {stats.score >= bestScore && stats.score > 0 && (
+          {stats.score > bestScore && stats.score > 0 && (
             <p className="new-record">
               NEW PERSONAL BEST!
             </p>
@@ -803,7 +894,7 @@ export default function App() {
 
           </div>
 
-          {memoryStats.score >= bestMemoryScore &&
+          {memoryStats.score > bestMemoryScore &&
             memoryStats.score > 0 && (
               <p className="new-record">
                 NEW PERSONAL BEST!
