@@ -940,3 +940,69 @@ main.app {
     height: 55vh;
   }
 }
+
+.leaderboard-screen {
+  width: 100%;
+}
+
+.leaderboard-tabs {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 24px 0;
+}
+
+.leaderboard-list {
+  width: 100%;
+  max-width: 650px;
+  margin: 20px auto;
+  text-align: left;
+}
+
+.leaderboard-header,
+.leaderboard-row {
+  display: grid;
+  grid-template-columns: 70px 1fr 90px;
+  align-items: center;
+  gap: 12px;
+  padding: 16px;
+  border-bottom: 1px solid rgba(255,255,255,0.12);
+}
+
+.leaderboard-header {
+  font-size: 12px;
+  font-weight: bold;
+  opacity: 0.7;
+}
+
+.leaderboard-row {
+  background: rgba(255,255,255,0.035);
+}
+
+.leaderboard-rank {
+  font-weight: bold;
+}
+
+.leaderboard-player {
+  overflow-wrap: anywhere;
+}
+
+.leaderboard-score {
+  text-align: right;
+}
+
+.leaderboard-message {
+  text-align: center;
+  margin: 16px 0;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 480px) {
+  .leaderboard-header,
+  .leaderboard-row {
+    grid-template-columns: 48px 1fr 65px;
+    padding: 12px 8px;
+    gap: 8px;
+  }
+}
