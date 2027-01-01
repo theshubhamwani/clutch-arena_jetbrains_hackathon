@@ -1,5 +1,5 @@
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
 import {
   Zap,
@@ -13,27 +13,37 @@ import {
   VolumeX,
   Brain,
   ArrowLeft,
-  RefreshCw
+  RefreshCw,
+  LogOut,
+  Copy
 } from 'lucide-react';
 
 import GameCanvas from './components/GameCanvas';
 import MemoryCanvas from './components/MemoryCanvas';
+import AuthScreen from './components/AuthScreen';
 
 import type { GameStats } from './game/ReflexScene';
 import type { MemoryStats } from './game/MemoryScene';
 
 import {
   getTopScores,
-  submitScore,
   type GameMode,
   type LeaderboardEntry
 } from './lib/leaderboard';
+
+import { supabase } from './lib/supabase';
 
 type GamePhase =
   | 'home'
   | 'playing'
   | 'finished'
   | 'leaderboard';
+
+type PlayerProfile = {
+  id: string;
+  username: string;
+  created_at: string;
+};
 
 const initialStats: GameStats = {
   score: 0,
@@ -53,13 +63,21 @@ const initialMemoryStats: MemoryStats = {
 };
 
 export default function App() {
+  // AUTHENTICATION
+
+  const [authReady, setAuthReady] = useState(false);
+  const [userId, setUserId] = useState<string | null>(null);
+  const [profile, setProfile] = useState<PlayerProfile | null>(null);
+  const [authError, setAuthError] = useState('');
+
+  // APPLICATION
+
   const [phase, setPhase] = useState<GamePhase>('home');
   const [mode, setMode] = useState<GameMode>('reflex');
 
-  const [nickname, setNickname] = useState('');
+  const nickname = profile?.username ?? 'PLAYER';
 
   const [stats, setStats] = useState<GameStats>(initialStats);
-
   const [memoryStats, setMemoryStats] =
     useState<MemoryStats>(initialMemoryStats);
 
@@ -75,7 +93,7 @@ export default function App() {
     );
   });
 
-  // GLOBAL LEADERBOARD STATE
+  // LEADERBOARD
 
   const [leaderboardMode, setLeaderboardMode] =
     useState<GameMode>('reflex');
@@ -86,11 +104,97 @@ export default function App() {
   const [leaderboardLoading, setLeaderboardLoading] =
     useState(false);
 
-  const [leaderboardError, setLeaderboardError] =
-    useState('');
+  const [leaderboardError, setLeaderboardError] = useState('');
+  const [submitMessage, setSubmitMessage] = useState('');
 
-  const [submitMessage, setSubmitMessage] =
-    useState('');
+  // LOAD PLAYER PROFILE
+
+  useEffect(() => {
+    let active = true;
+
+    async function loadProfile(id: string) {
+      const { data, error } = await supabase
+        .from('profiles')
+        .select('id, username, created_at')
+        .eq('id', id)
+        .maybeSingle();
+
+      if (!active) return;
+
+      if (error) {
+        setAuthError(error.message);
+        setProfile(null);
+        return;
+      }
+
+      if (!data) {
+        setAuthError(
+          'Your player profile was not found. Please contact support.'
+        );
+        setProfile(null);
+        return;
+      }
+
+      setAuthError('');
+      setProfile(data as PlayerProfile);
+    }
+
+    // Listen for login, logout and session changes.
+
+    const {
+      data: { subscription }
+    } = supabase.auth.onAuthStateChange((_event, session) => {
+      const id = session?.user.id ?? null;
+
+      setUserId(id);
+
+      if (id) {
+        void loadProfile(id);
+      } else {
+        setProfile(null);
+        setPhase('home');
+      }
+    });
+
+    // Restore existing login session.
+
+    supabase.auth.getSession().then(({ data, error }) => {
+      if (!active) return;
+
+      if (error) {
+        setAuthError(error.message);
+      }
+
+      const id = data.session?.user.id ?? null;
+      setUserId(id);
+
+      if (id) {
+        void loadProfile(id);
+      }
+
+      setAuthReady(true);
+    });
+
+    return () => {
+      active = false;
+      subscription.unsubscribe();
+    };
+  }, []);
+
+  // LOGOUT
+
+  const handleLogout = async () => {
+    const { error } = await supabase.auth.signOut();
+
+    if (error) {
+      setAuthError(error.message);
+      return;
+    }
+
+    setUserId(null);
+    setProfile(null);
+    setPhase('home');
+  };
 
   // START GAME
 
@@ -127,7 +231,10 @@ export default function App() {
   const finishReflexGame = (finalStats: GameStats) => {
     setStats(finalStats);
     setPhase('finished');
-    setSubmitMessage('Submitting score...');
+
+    setSubmitMessage(
+      'Score recorded locally. Secure leaderboard submission is being configured.'
+    );
 
     if (finalStats.score > bestScore) {
       setBestScore(finalStats.score);
@@ -137,18 +244,6 @@ export default function App() {
         String(finalStats.score)
       );
     }
-
-    submitScore(
-      nickname.trim() || 'PLAYER 1',
-      'reflex',
-      finalStats.score
-    ).then((result) => {
-      setSubmitMessage(
-        result.success
-          ? 'Score submitted to global leaderboard!'
-          : `Score submission failed: ${result.error}`
-      );
-    });
   };
 
   // MEMORY GAME FINISH
@@ -156,7 +251,10 @@ export default function App() {
   const finishMemoryGame = (finalStats: MemoryStats) => {
     setMemoryStats(finalStats);
     setPhase('finished');
-    setSubmitMessage('Submitting score...');
+
+    setSubmitMessage(
+      'Score recorded locally. Secure leaderboard submission is being configured.'
+    );
 
     if (finalStats.score > bestMemoryScore) {
       setBestMemoryScore(finalStats.score);
@@ -166,19 +264,6 @@ export default function App() {
         String(finalStats.score)
       );
     }
-
-    submitScore(
-      nickname.trim() || 'PLAYER 1',
-      'memory',
-      finalStats.score,
-      finalStats.bestLevel
-    ).then((result) => {
-      setSubmitMessage(
-        result.success
-          ? 'Score submitted to global leaderboard!'
-          : `Score submission failed: ${result.error}`
-      );
-    });
   };
 
   // BACK TO HOME
@@ -186,6 +271,49 @@ export default function App() {
   const backToHome = () => {
     setPhase('home');
   };
+
+  // AUTHENTICATION LOADING
+
+  if (!authReady) {
+    return (
+      <main className="app">
+        <section className="result-screen">
+          <h2>CLUTCH ARENA</h2>
+          <p>RESTORING PLAYER SESSION...</p>
+        </section>
+      </main>
+    );
+  }
+
+  // LOGIN SCREEN
+
+  if (!userId) {
+    return <AuthScreen onAuthenticated={() => {}} />;
+  }
+
+  // PROFILE LOADING / ERROR
+
+  if (!profile) {
+    return (
+      <main className="app">
+        <section className="result-screen">
+          <h2>PLAYER PROFILE</h2>
+
+          <p>
+            {authError || 'Loading your player profile...'}
+          </p>
+
+          <button
+            className="secondary-button"
+            onClick={handleLogout}
+          >
+            <LogOut size={18} />
+            LOG OUT
+          </button>
+        </section>
+      </main>
+    );
+  }
 
   return (
     <main className="app">
@@ -195,7 +323,6 @@ export default function App() {
       <header className="topbar">
 
         <div className="brand">
-
           <div className="brand-icon">
             <Crosshair size={25} />
           </div>
@@ -204,12 +331,40 @@ export default function App() {
             <h1>CLUTCH ARENA</h1>
             <p>PLAY FAST. CLUTCH HARD.</p>
           </div>
-
         </div>
 
         <div className="best-score">
           <Trophy size={18} />
           <span>REFLEX BEST: {bestScore}</span>
+        </div>
+
+        {/* PLAYER ACCOUNT */}
+
+        <div className="player-account">
+          <div>
+            <strong>{profile.username}</strong>
+            <small>
+              UID: {profile.id.slice(0, 8)}...
+            </small>
+          </div>
+
+          <button
+            className="secondary-button"
+            onClick={() => {
+              void navigator.clipboard.writeText(profile.id);
+            }}
+            title="Copy full player UID"
+          >
+            <Copy size={15} />
+          </button>
+
+          <button
+            className="secondary-button"
+            onClick={handleLogout}
+          >
+            <LogOut size={16} />
+            LOG OUT
+          </button>
         </div>
 
       </header>
@@ -232,18 +387,15 @@ export default function App() {
             </h2>
 
             <p className="hero-description">
-              Test your reflexes. Challenge your memory.
-              Choose your game and prove your skills.
+              Welcome back, {nickname}! Test your reflexes.
+              Challenge your memory. Prove your skills.
             </p>
 
-            <input
-              type="text"
-              className="nickname-input"
-              placeholder="ENTER YOUR GAMER TAG"
-              value={nickname}
-              onChange={(e) => setNickname(e.target.value)}
-              maxLength={16}
-            />
+            <div className="player-profile-card">
+              <span>YOUR PLAYER IDENTITY</span>
+              <strong>{profile.username}</strong>
+              <small>{profile.id}</small>
+            </div>
 
             <h3 className="mode-heading">
               SELECT YOUR GAME MODE
@@ -257,7 +409,6 @@ export default function App() {
                 className="mode-card"
                 onClick={() => startGame('reflex')}
               >
-
                 <div className="mode-icon">
                   <Crosshair size={35} />
                 </div>
@@ -277,7 +428,6 @@ export default function App() {
                   <Play size={16} fill="currentColor" />
                   PLAY NOW
                 </span>
-
               </button>
 
               {/* MEMORY CHALLENGE */}
@@ -286,7 +436,6 @@ export default function App() {
                 className="mode-card memory-mode-card"
                 onClick={() => startGame('memory')}
               >
-
                 <div className="mode-icon memory-icon">
                   <Brain size={35} />
                 </div>
@@ -306,12 +455,9 @@ export default function App() {
                   <Play size={16} fill="currentColor" />
                   PLAY NOW
                 </span>
-
               </button>
 
             </div>
-
-            {/* GLOBAL LEADERBOARD BUTTON */}
 
             <button
               className="secondary-button"
@@ -351,11 +497,10 @@ export default function App() {
         <section className="game-screen">
 
           <div className="game-heading">
-
             <div>
               <span className="section-label">LIVE MATCH</span>
               <h2>REFLEX RUSH</h2>
-              <p>Player: {nickname.trim() || 'PLAYER 1'}</p>
+              <p>Player: {nickname}</p>
             </div>
 
             <button
@@ -367,7 +512,6 @@ export default function App() {
                 soundEnabled ? 'Mute sound' : 'Enable sound'
               }
             >
-
               {soundEnabled ? (
                 <Volume2 size={20} />
               ) : (
@@ -375,9 +519,7 @@ export default function App() {
               )}
 
               {soundEnabled ? 'SOUND ON' : 'SOUND OFF'}
-
             </button>
-
           </div>
 
           <button className="secondary-button" onClick={backToHome}>
@@ -432,7 +574,6 @@ export default function App() {
           </div>
 
           <div className="timer-track">
-
             <div
               className={`timer-fill ${
                 stats.timeLeft <= 10 ? 'timer-danger' : ''
@@ -444,7 +585,6 @@ export default function App() {
                 )}%`
               }}
             />
-
           </div>
 
           <GameCanvas
@@ -470,11 +610,10 @@ export default function App() {
         <section className="memory-game-screen">
 
           <div className="game-heading">
-
             <div>
               <span className="section-label">BRAIN ARENA</span>
               <h2>MEMORY CHALLENGE</h2>
-              <p>Player: {nickname.trim() || 'PLAYER 1'}</p>
+              <p>Player: {nickname}</p>
             </div>
 
             <button
@@ -484,7 +623,6 @@ export default function App() {
               <ArrowLeft size={16} />
               BACK TO MODES
             </button>
-
           </div>
 
           <div className="game-hud">
@@ -541,7 +679,7 @@ export default function App() {
           <h2>GAME OVER!</h2>
 
           <p className="result-player">
-            Player: {nickname.trim() || 'PLAYER 1'}
+            Player: {nickname}
           </p>
 
           <p className="leaderboard-message">
@@ -631,7 +769,7 @@ export default function App() {
           <h2>GAME OVER!</h2>
 
           <p className="result-player">
-            Player: {nickname.trim() || 'PLAYER 1'}
+            Player: {nickname}
           </p>
 
           <p className="leaderboard-message">
@@ -774,7 +912,6 @@ export default function App() {
                   className="leaderboard-row"
                   key={entry.id}
                 >
-
                   <span className="leaderboard-rank">
                     {index === 0 ? (
                       <Trophy size={19} />
@@ -790,7 +927,6 @@ export default function App() {
                   <strong className="leaderboard-score">
                     {entry.score}
                   </strong>
-
                 </div>
               ))}
 
@@ -819,13 +955,9 @@ export default function App() {
       {/* FOOTER */}
 
       <footer className="footer">
-
-        <p>CLUTCH ARENA © 2026</p>
-
+        <p>CLUTCH ARENA © 2027</p>
         <p>DEVELOPER: SHUBHAM WANI</p>
-
         <p>BUILT FOR THE NEXT GENERATION OF ESPORTS</p>
-
       </footer>
 
     </main>
