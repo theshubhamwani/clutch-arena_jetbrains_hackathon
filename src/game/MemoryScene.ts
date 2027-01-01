@@ -22,12 +22,15 @@ export class MemoryScene extends Phaser.Scene {
   private bestLevel = 1;
   private completedRounds = 0;
 
-  private isShowingSequence = false;
   private acceptingInput = false;
   private gameFinished = false;
+  private roundStarted = false;
 
   private statusText?: Phaser.GameObjects.Text;
   private levelText?: Phaser.GameObjects.Text;
+  private countdownText?: Phaser.GameObjects.Text;
+
+  private audioContext?: AudioContext;
 
   private readonly gridSize = 3;
   private readonly tileSize = 90;
@@ -36,6 +39,7 @@ export class MemoryScene extends Phaser.Scene {
   private readonly normalColor = 0x123047;
   private readonly activeColor = 0x22d3ee;
   private readonly correctColor = 0x42ff9e;
+  private readonly wrongColor = 0xff3355;
 
   constructor(
     onStats: (stats: MemoryStats) => void,
@@ -59,21 +63,86 @@ export class MemoryScene extends Phaser.Scene {
     this.bestLevel = 1;
     this.completedRounds = 0;
 
-    this.isShowingSequence = false;
     this.acceptingInput = false;
     this.gameFinished = false;
+    this.roundStarted = false;
 
     this.createInterface();
     this.createGrid();
 
     this.emitStats();
 
-    this.time.delayedCall(1000, () => {
-      this.startRound();
-    });
+    this.startCountdown();
 
     this.events.once('shutdown', this.cleanup, this);
   }
+
+  // COUNTDOWN
+
+  private startCountdown() {
+    this.showCountdownNumber(3);
+  }
+
+  private showCountdownNumber(number: number) {
+    if (this.gameFinished) return;
+
+    this.countdownText?.destroy();
+
+    const centerX = this.scale.width / 2;
+    const centerY = this.scale.height / 2;
+
+    const message = number > 0 ? String(number) : 'GO!';
+
+    const text = this.add.text(
+      centerX,
+      centerY,
+      message,
+      {
+        fontFamily: 'Orbitron, sans-serif',
+        fontSize: number > 0 ? '100px' : '75px',
+        fontStyle: 'bold',
+        color: number > 0 ? '#22d3ee' : '#42ff9e',
+        stroke: '#080b18',
+        strokeThickness: 8
+      }
+    );
+
+    this.countdownText = text;
+
+    text.setOrigin(0.5);
+    text.setDepth(100);
+    text.setScale(0.3);
+    text.setAlpha(0);
+
+    this.tweens.add({
+      targets: text,
+      scale: 1,
+      alpha: 1,
+      duration: 250,
+      ease: 'Back.Out'
+    });
+
+    this.playTone(
+      number > 0 ? 450 + number * 100 : 900,
+      0.12
+    );
+
+    this.time.delayedCall(750, () => {
+      if (this.gameFinished) return;
+
+      if (number > 0) {
+        this.showCountdownNumber(number - 1);
+      } else {
+        this.countdownText?.destroy();
+        this.countdownText = undefined;
+
+        this.roundStarted = true;
+        this.startRound();
+      }
+    });
+  }
+
+  // INTERFACE
 
   private createInterface() {
     this.levelText = this.add.text(
@@ -93,7 +162,7 @@ export class MemoryScene extends Phaser.Scene {
     this.statusText = this.add.text(
       this.scale.width / 2,
       90,
-      'WATCH THE SEQUENCE!',
+      'GET READY!',
       {
         fontFamily: 'Rajdhani, sans-serif',
         fontSize: '23px',
@@ -104,6 +173,8 @@ export class MemoryScene extends Phaser.Scene {
 
     this.statusText.setOrigin(0.5);
   }
+
+  // GRID
 
   private createGrid() {
     const totalSize =
@@ -118,11 +189,13 @@ export class MemoryScene extends Phaser.Scene {
         const index = row * this.gridSize + col;
 
         const x =
-          startX + col * (this.tileSize + this.tileGap) +
+          startX +
+          col * (this.tileSize + this.tileGap) +
           this.tileSize / 2;
 
         const y =
-          startY + row * (this.tileSize + this.tileGap) +
+          startY +
+          row * (this.tileSize + this.tileGap) +
           this.tileSize / 2;
 
         const tile = this.add.rectangle(
@@ -155,12 +228,13 @@ export class MemoryScene extends Phaser.Scene {
     }
   }
 
+  // ROUND MANAGEMENT
+
   private startRound() {
     if (this.gameFinished) return;
 
     this.playerSequence = [];
 
-    // Add one new random tile to the sequence.
     const nextTile = Phaser.Math.Between(0, 8);
 
     this.sequence.push(nextTile);
@@ -172,17 +246,28 @@ export class MemoryScene extends Phaser.Scene {
     this.showSequence();
   }
 
+  // SEQUENCE PLAYBACK
+
   private showSequence() {
-    this.isShowingSequence = true;
     this.acceptingInput = false;
 
     let index = 0;
+
+    // Higher levels play faster.
+    const flashDuration = Math.max(
+      180,
+      550 - (this.level - 1) * 35
+    );
+
+    const pauseDuration = Math.max(
+      100,
+      250 - (this.level - 1) * 10
+    );
 
     const showNext = () => {
       if (this.gameFinished) return;
 
       if (index >= this.sequence.length) {
-        this.isShowingSequence = false;
         this.acceptingInput = true;
 
         this.showStatus('YOUR TURN! REPEAT THE SEQUENCE');
@@ -195,10 +280,21 @@ export class MemoryScene extends Phaser.Scene {
 
       tile.setFillStyle(this.activeColor, 1);
 
-      this.time.delayedCall(450, () => {
+      this.tweens.add({
+        targets: tile,
+        scaleX: 1.12,
+        scaleY: 1.12,
+        duration: 120,
+        yoyo: true,
+        ease: 'Sine.Out'
+      });
+
+      this.playTone(550 + tileIndex * 55, 0.16);
+
+      this.time.delayedCall(flashDuration, () => {
         tile.setFillStyle(this.normalColor, 1);
 
-        this.time.delayedCall(250, () => {
+        this.time.delayedCall(pauseDuration, () => {
           index++;
           showNext();
         });
@@ -207,6 +303,8 @@ export class MemoryScene extends Phaser.Scene {
 
     this.time.delayedCall(500, showNext);
   }
+
+  // PLAYER INPUT
 
   private handleTileClick(index: number) {
     if (!this.acceptingInput || this.gameFinished) return;
@@ -225,17 +323,27 @@ export class MemoryScene extends Phaser.Scene {
 
     tile.setFillStyle(this.correctColor, 1);
 
-    this.time.delayedCall(180, () => {
-      if (!this.gameFinished) {
-        tile.setFillStyle(this.normalColor, 1);
+    this.playTone(750 + index * 40, 0.1);
+
+    this.tweens.add({
+      targets: tile,
+      scaleX: 1.08,
+      scaleY: 1.08,
+      duration: 100,
+      yoyo: true,
+      onComplete: () => {
+        if (!this.gameFinished) {
+          tile.setFillStyle(this.normalColor, 1);
+        }
       }
     });
 
-    // Correct sequence completed.
     if (this.playerSequence.length === this.sequence.length) {
       this.handleRoundComplete();
     }
   }
+
+  // SUCCESSFUL ROUND
 
   private handleRoundComplete() {
     this.acceptingInput = false;
@@ -243,28 +351,82 @@ export class MemoryScene extends Phaser.Scene {
     this.score += this.level * 100;
     this.completedRounds += 1;
 
+    this.level += 1;
+
     this.bestLevel = Math.max(
       this.bestLevel,
-      this.level
+      this.level - 1
     );
 
     this.emitStats();
 
-    this.showStatus('PERFECT! GET READY...');
+    this.showLevelUp();
 
-    this.level += 1;
-
-    this.time.delayedCall(1000, () => {
-      this.startRound();
+    this.time.delayedCall(1200, () => {
+      if (!this.gameFinished) {
+        this.startRound();
+      }
     });
   }
+
+  // LEVEL UP EFFECT
+
+  private showLevelUp() {
+    this.showStatus('PERFECT!');
+
+    this.cameras.main.flash(
+      180,
+      0,
+      229,
+      255,
+      false
+    );
+
+    const announcement = this.add.text(
+      this.scale.width / 2,
+      this.scale.height * 0.2,
+      'LEVEL UP!',
+      {
+        fontFamily: 'Orbitron, sans-serif',
+        fontSize: '34px',
+        fontStyle: 'bold',
+        color: '#42ff9e',
+        stroke: '#080b18',
+        strokeThickness: 6
+      }
+    );
+
+    announcement.setOrigin(0.5);
+    announcement.setDepth(90);
+    announcement.setScale(0.5);
+    announcement.setAlpha(0);
+
+    this.tweens.add({
+      targets: announcement,
+      scale: 1,
+      alpha: 1,
+      duration: 250,
+      ease: 'Back.Out',
+      yoyo: true,
+      hold: 500,
+      onComplete: () => announcement.destroy()
+    });
+
+    this.playTone(950, 0.2);
+  }
+
+  // WRONG ANSWER
 
   private handleWrongAnswer(index: number) {
     this.acceptingInput = false;
 
     const tile = this.tiles[index];
 
-    tile.setFillStyle(0xff3355, 1);
+    tile.setFillStyle(this.wrongColor, 1);
+
+    this.playTone(160, 0.3);
+
+    this.cameras.main.shake(180, 0.008);
 
     this.showStatus('WRONG SEQUENCE!');
 
@@ -273,9 +435,13 @@ export class MemoryScene extends Phaser.Scene {
     });
   }
 
+  // STATUS
+
   private showStatus(message: string) {
     this.statusText?.setText(message);
   }
+
+  // STATS
 
   private getStats(): MemoryStats {
     return {
@@ -290,19 +456,60 @@ export class MemoryScene extends Phaser.Scene {
     this.onStats(this.getStats());
   }
 
-  private endGame() {
-    if (this.gameFinished) return;
+  // SOUND
 
-    this.gameFinished = true;
-    this.acceptingInput = false;
+  private playTone(frequency: number, duration: number) {
+    try {
+      const AudioContextClass =
+        window.AudioContext ||
+        (window as typeof window & {
+          webkitAudioContext?: typeof AudioContext;
+        }).webkitAudioContext;
 
-    this.showStatus('GAME OVER!');
+      if (!AudioContextClass) return;
 
-    const finalStats = this.getStats();
+      if (!this.audioContext) {
+        this.audioContext = new AudioContextClass();
+      }
 
-    this.onStats(finalStats);
-    this.onFinish(finalStats);
+      const context = this.audioContext;
+
+      if (context.state === 'suspended') {
+        void context.resume();
+      }
+
+      const oscillator = context.createOscillator();
+      const gain = context.createGain();
+
+      oscillator.type = 'sine';
+
+      oscillator.frequency.setValueAtTime(
+        frequency,
+        context.currentTime
+      );
+
+      gain.gain.setValueAtTime(
+        0.12,
+        context.currentTime
+      );
+
+      gain.gain.exponentialRampToValueAtTime(
+        0.001,
+        context.currentTime + duration
+      );
+
+      oscillator.connect(gain);
+      gain.connect(context.destination);
+
+      oscillator.start();
+      oscillator.stop(context.currentTime + duration);
+
+    } catch (error) {
+      console.warn('Memory game audio unavailable:', error);
+    }
   }
+
+  // CLEANUP
 
   private cleanup() {
     this.time.removeAllEvents();
@@ -311,5 +518,26 @@ export class MemoryScene extends Phaser.Scene {
     this.tiles.forEach((tile) => {
       tile.removeAllListeners();
     });
+
+    void this.audioContext?.close();
+    this.audioContext = undefined;
   }
+
+  // GAME OVER
+
+  private endGame() {
+    if (this.gameFinished) return;
+
+    this.gameFinished = true;
+    this.acceptingInput = false;
+
+    this.showStatus('GAME OVER!');
+
+    this.countdownText?.destroy();
+
+    const finalStats = this.getStats();
+
+    this.onStats(finalStats);
+    this.onFinish(finalStats);
+ }
 }
