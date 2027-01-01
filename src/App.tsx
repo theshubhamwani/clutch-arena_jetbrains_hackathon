@@ -570,6 +570,7 @@ export default function App() {
 
       <footer className="footer">
         <p>CLUTCH ARENA © 2026</p>
+        <p>DEVELOPER: SHUBHAM WANI</p>
         <p>BUILT FOR THE NEXT GENERATION OF ESPORTS</p>
       </footer>
 
