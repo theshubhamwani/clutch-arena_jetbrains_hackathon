@@ -22,17 +22,21 @@ export default function MemoryCanvas({
   const statsCallback = useRef(onStats);
   const finishCallback = useRef(onFinish);
 
-  statsCallback.current = onStats;
-  finishCallback.current = onFinish;
-
+  // Update callbacks safely after rendering.
   useEffect(() => {
-    if (!mountRef.current) return;
+    statsCallback.current = onStats;
+    finishCallback.current = onFinish;
+  }, [onStats, onFinish]);
+
+  // Create Phaser game.
+  useEffect(() => {
+    const parent = mountRef.current;
+
+    if (!parent) return;
 
     const game = new Phaser.Game({
       type: Phaser.AUTO,
-
-      parent: mountRef.current,
-
+      parent: parent,
       backgroundColor: '#080b18',
 
       scale: {
@@ -42,17 +46,28 @@ export default function MemoryCanvas({
         height: 500
       },
 
-      scene: new MemoryScene(
-        (stats) => statsCallback.current(stats),
-        (stats) => finishCallback.current(stats)
-      )
+      render: {
+        antialias: true,
+        pixelArt: false
+      },
+
+      scene: [
+        new MemoryScene(
+          (stats) => {
+            statsCallback.current(stats);
+          },
+          (stats) => {
+            finishCallback.current(stats);
+          }
+        )
+      ]
     });
 
     gameRef.current = game;
 
     return () => {
-      game.destroy(true);
       gameRef.current = null;
+      game.destroy(true);
     };
   }, []);
 

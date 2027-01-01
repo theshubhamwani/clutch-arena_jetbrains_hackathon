@@ -14,7 +14,6 @@ export class MemoryScene extends Phaser.Scene {
 
   private sequence: number[] = [];
   private playerSequence: number[] = [];
-
   private tiles: Phaser.GameObjects.Rectangle[] = [];
 
   private score = 0;
@@ -74,32 +73,25 @@ export class MemoryScene extends Phaser.Scene {
 
     this.emitStats();
 
-    this.startCountdown();
-
     this.events.once('shutdown', this.cleanup, this);
     this.events.once('destroy', this.cleanup, this);
-  }
 
-  // COUNTDOWN
+    this.startCountdown();
+  }
 
   private startCountdown() {
     this.showCountdownNumber(3);
   }
 
   private showCountdownNumber(number: number) {
-    if (this.gameFinished || !this.scene.isActive()) return;
+    if (this.gameFinished) return;
 
     this.countdownText?.destroy();
 
-    const centerX = this.scale.width / 2;
-    const centerY = this.scale.height / 2;
-
-    const message = number > 0 ? String(number) : 'GO!';
-
     const text = this.add.text(
-      centerX,
-      centerY,
-      message,
+      this.scale.width / 2,
+      this.scale.height / 2,
+      number > 0 ? String(number) : 'GO!',
       {
         fontFamily: 'Orbitron, sans-serif',
         fontSize: number > 0 ? '100px' : '75px',
@@ -128,7 +120,7 @@ export class MemoryScene extends Phaser.Scene {
     this.playTone(number > 0 ? 450 + number * 100 : 900, 0.12);
 
     this.time.delayedCall(750, () => {
-      if (this.gameFinished || !this.scene.isActive()) return;
+      if (this.gameFinished) return;
 
       if (number > 0) {
         this.showCountdownNumber(number - 1);
@@ -141,8 +133,6 @@ export class MemoryScene extends Phaser.Scene {
       }
     });
   }
-
-  // INTERFACE
 
   private createInterface() {
     this.levelText = this.add.text(
@@ -176,19 +166,20 @@ export class MemoryScene extends Phaser.Scene {
     this.statusText.setOrigin(0.5);
   }
 
-  // GRID
-
   private createGrid() {
     const availableSize = Math.min(
       this.scale.width - 30,
       this.scale.height - 180
     );
 
-    const actualTileSize = Math.min(
-      this.tileSize,
-      Math.floor(
-        (availableSize - (this.gridSize - 1) * this.tileGap) /
-        this.gridSize
+    const actualTileSize = Math.max(
+      40,
+      Math.min(
+        this.tileSize,
+        Math.floor(
+          (availableSize - (this.gridSize - 1) * this.tileGap) /
+          this.gridSize
+        )
       )
     );
 
@@ -243,26 +234,19 @@ export class MemoryScene extends Phaser.Scene {
     }
   }
 
-  // ROUND MANAGEMENT
-
   private startRound() {
     if (this.gameFinished || !this.roundStarted) return;
 
     this.playerSequence = [];
     this.roundCompleting = false;
 
-    const nextTile = Phaser.Math.Between(0, 8);
-
-    this.sequence.push(nextTile);
+    this.sequence.push(Phaser.Math.Between(0, 8));
 
     this.levelText?.setText(`LEVEL ${this.level}`);
-
     this.showStatus('WATCH THE SEQUENCE!');
 
     this.showSequence();
   }
-
-  // SEQUENCE PLAYBACK
 
   private showSequence() {
     this.acceptingInput = false;
@@ -280,7 +264,7 @@ export class MemoryScene extends Phaser.Scene {
     );
 
     const showNext = () => {
-      if (this.gameFinished || !this.scene.isActive()) return;
+      if (this.gameFinished) return;
 
       if (index >= this.sequence.length) {
         this.acceptingInput = true;
@@ -320,8 +304,6 @@ export class MemoryScene extends Phaser.Scene {
 
     this.time.delayedCall(500, showNext);
   }
-
-  // PLAYER INPUT
 
   private handleTileClick(index: number) {
     if (
@@ -366,8 +348,6 @@ export class MemoryScene extends Phaser.Scene {
     }
   }
 
-  // SUCCESSFUL ROUND
-
   private handleRoundComplete() {
     if (this.roundCompleting || this.gameFinished) return;
 
@@ -377,36 +357,24 @@ export class MemoryScene extends Phaser.Scene {
     this.score += this.level * 100;
     this.completedRounds += 1;
 
-    this.bestLevel = Math.max(
-      this.bestLevel,
-      this.level
-    );
+    this.bestLevel = Math.max(this.bestLevel, this.level);
 
     this.emitStats();
-
     this.showLevelUp();
 
     this.level += 1;
 
     this.time.delayedCall(1200, () => {
-      if (!this.gameFinished && this.scene.isActive()) {
+      if (!this.gameFinished) {
         this.startRound();
       }
     });
   }
 
-  // LEVEL UP EFFECT
-
   private showLevelUp() {
     this.showStatus('PERFECT!');
 
-    this.cameras.main.flash(
-      180,
-      0,
-      229,
-      255,
-      false
-    );
+    this.cameras.main.flash(180, 0, 229, 255, false);
 
     const announcement = this.add.text(
       this.scale.width / 2,
@@ -441,8 +409,6 @@ export class MemoryScene extends Phaser.Scene {
     this.playTone(950, 0.2);
   }
 
-  // WRONG ANSWER
-
   private handleWrongAnswer(index: number) {
     this.acceptingInput = false;
 
@@ -453,25 +419,20 @@ export class MemoryScene extends Phaser.Scene {
     }
 
     this.playTone(160, 0.3);
-
     this.cameras.main.shake(180, 0.008);
 
     this.showStatus('WRONG SEQUENCE!');
 
     this.time.delayedCall(500, () => {
-      if (!this.gameFinished && this.scene.isActive()) {
+      if (!this.gameFinished) {
         this.endGame();
       }
     });
   }
 
-  // STATUS
-
   private showStatus(message: string) {
     this.statusText?.setText(message);
   }
-
-  // STATS
 
   private getStats(): MemoryStats {
     return {
@@ -485,8 +446,6 @@ export class MemoryScene extends Phaser.Scene {
   private emitStats() {
     this.onStats(this.getStats());
   }
-
-  // SOUND
 
   private playTone(frequency: number, duration: number) {
     try {
@@ -507,9 +466,7 @@ export class MemoryScene extends Phaser.Scene {
       if (context.state === 'closed') return;
 
       if (context.state === 'suspended') {
-        void context.resume().catch(() => {
-          // Browser may require another user interaction.
-        });
+        void context.resume().catch(() => {});
       }
 
       const oscillator = context.createOscillator();
@@ -522,10 +479,7 @@ export class MemoryScene extends Phaser.Scene {
         context.currentTime
       );
 
-      gain.gain.setValueAtTime(
-        0.12,
-        context.currentTime
-      );
+      gain.gain.setValueAtTime(0.12, context.currentTime);
 
       gain.gain.exponentialRampToValueAtTime(
         0.001,
@@ -542,13 +496,10 @@ export class MemoryScene extends Phaser.Scene {
         oscillator.disconnect();
         gain.disconnect();
       };
-
     } catch (error) {
       console.warn('Memory game audio unavailable:', error);
     }
   }
-
-  // CLEANUP
 
   private cleanup() {
     this.time.removeAllEvents();
@@ -565,14 +516,10 @@ export class MemoryScene extends Phaser.Scene {
       this.audioContext = undefined;
 
       if (context.state !== 'closed') {
-        void context.close().catch(() => {
-          // Ignore audio cleanup errors.
-        });
+        void context.close().catch(() => {});
       }
     }
   }
-
-  // GAME OVER
 
   private endGame() {
     if (this.gameFinished) return;
