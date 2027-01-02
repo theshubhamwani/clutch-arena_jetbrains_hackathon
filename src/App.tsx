@@ -91,6 +91,10 @@ export default function App() {
   const [bestScore, setBestScore] = useState(0);
   const [bestMemoryScore, setBestMemoryScore] = useState(0);
 
+  // RESULTS
+
+  const [isNewRecord, setIsNewRecord] = useState(false);
+
   // Prevent duplicate score submissions.
   const scoreSubmittedRef = useRef(false);
 
@@ -242,6 +246,7 @@ export default function App() {
   const startGame = (selectedMode: GameMode) => {
     setMode(selectedMode);
     setSubmitMessage('');
+    setIsNewRecord(false);
 
     // Allow one submission for the new round.
     scoreSubmittedRef.current = false;
@@ -257,7 +262,9 @@ export default function App() {
 
   // LOAD LEADERBOARD
 
-  const loadLeaderboard = async (selectedMode: GameMode) => {
+  const openLeaderboard = async (selectedMode: GameMode) => {
+    setLeaderboardMode(selectedMode);
+    setPhase('leaderboard');
     setLeaderboardLoading(true);
     setLeaderboardError('');
 
@@ -267,37 +274,6 @@ export default function App() {
     setLeaderboardError(result.error || '');
     setLeaderboardLoading(false);
   };
-
-  const openLeaderboard = async (selectedMode: GameMode) => {
-    setLeaderboardMode(selectedMode);
-    setPhase('leaderboard');
-    await loadLeaderboard(selectedMode);
-  };
-
-  // Keep the home-screen leaderboard fresh when the player returns home
-  // or switches between game modes.
-  useEffect(() => {
-    let active = true;
-
-    if (phase === 'home' && userId) {
-
-      getTopScores(leaderboardMode).then((result) => {
-        if (!active) return;
-        setLeaderboardEntries(result.data);
-        setLeaderboardError(result.error || '');
-        setLeaderboardLoading(false);
-      }).catch((error) => {
-        if (!active) return;
-        console.error('Leaderboard loading failed:', error);
-        setLeaderboardError('Could not load leaderboard. Please try again.');
-        setLeaderboardLoading(false);
-      });
-    }
-
-    return () => {
-      active = false;
-    };
-  }, [phase, userId, leaderboardMode]);
 
   // SUBMIT SCORE TO SUPABASE
 
@@ -358,6 +334,12 @@ export default function App() {
 
     scoreSubmittedRef.current = true;
 
+    // Capture the record before Supabase updates the best score.
+    setIsNewRecord(
+      finalStats.score > bestScore &&
+      finalStats.score > 0
+    );
+
     setStats(finalStats);
     setPhase('finished');
 
@@ -375,6 +357,12 @@ export default function App() {
     if (scoreSubmittedRef.current) return;
 
     scoreSubmittedRef.current = true;
+
+    // Capture the record before Supabase updates the best score.
+    setIsNewRecord(
+      finalStats.score > bestMemoryScore &&
+      finalStats.score > 0
+    );
 
     setMemoryStats(finalStats);
     setPhase('finished');
@@ -579,103 +567,13 @@ export default function App() {
 
             </div>
 
-            {/* GLOBAL LEADERBOARD - HOME SCREEN */}
-            <section className="home-leaderboard" aria-label="Global leaderboard">
-              <div className="home-leaderboard-heading">
-                <div>
-                  <span className="section-label">CLUTCH ARENA RANKINGS</span>
-                  <h3>GLOBAL LEADERBOARD</h3>
-                  <p>Compete with players across the arena.</p>
-                </div>
-                <button
-                  className="leaderboard-refresh"
-                  onClick={() => void loadLeaderboard(leaderboardMode)}
-                  disabled={leaderboardLoading}
-                  aria-label="Refresh leaderboard"
-                  title="Refresh leaderboard"
-                >
-                  <RefreshCw size={17} className={leaderboardLoading ? 'refresh-spinning' : ''} />
-                  <span>REFRESH</span>
-                </button>
-              </div>
-
-              <div className="home-leaderboard-tabs" role="tablist" aria-label="Leaderboard game mode">
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={leaderboardMode === 'reflex'}
-                  className={leaderboardMode === 'reflex' ? 'leaderboard-tab active' : 'leaderboard-tab'}
-                  onClick={() => setLeaderboardMode('reflex')}
-                >
-                  <Crosshair size={16} /> REFLEX RUSH
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={leaderboardMode === 'memory'}
-                  className={leaderboardMode === 'memory' ? 'leaderboard-tab active' : 'leaderboard-tab'}
-                  onClick={() => setLeaderboardMode('memory')}
-                >
-                  <Brain size={16} /> MEMORY CHALLENGE
-                </button>
-              </div>
-
-              {leaderboardLoading ? (
-                <p className="leaderboard-message home-leaderboard-message">Loading global rankings...</p>
-              ) : leaderboardError ? (
-                <p className="leaderboard-message home-leaderboard-message" role="alert">{leaderboardError}</p>
-              ) : leaderboardEntries.length === 0 ? (
-                <div className="home-leaderboard-empty">
-                  <Trophy size={30} />
-                  <strong>No scores yet</strong>
-                  <span>Be the first player to claim the top spot!</span>
-                </div>
-              ) : (
-                <>
-                  <div className="leaderboard-podium">
-                    {leaderboardEntries.slice(0, 3).map((entry, index) => {
-                      const rank = index + 1;
-                      return (
-                        <div className={`podium-card podium-rank-${rank}`} key={entry.id}>
-                          <span className="podium-medal">{rank === 1 ? '🏆' : rank === 2 ? '🥈' : '🥉'}</span>
-                          <span className="podium-rank-label">RANK #{rank}</span>
-                          <strong className="podium-player">{entry.nickname}</strong>
-                          {entry.user_id === userId && <span className="you-tag">YOU</span>}
-                          <strong className="podium-score">{entry.score.toLocaleString()}</strong>
-                        </div>
-                      );
-                    })}
-                  </div>
-
-                  {leaderboardEntries.length > 3 && (
-                    <div className="home-leaderboard-table">
-                      <div className="home-leaderboard-table-head">
-                        <span>RANK</span>
-                        <span>PLAYER</span>
-                        <span>SCORE</span>
-                      </div>
-                      {leaderboardEntries.slice(3, 10).map((entry, index) => (
-                        <div
-                          className={`home-leaderboard-row ${entry.user_id === userId ? 'current-player-row' : ''}`}
-                          key={entry.id}
-                        >
-                          <span className="home-rank-number">#{index + 4}</span>
-                          <span className="home-player-name">
-                            {entry.nickname}
-                            {entry.user_id === userId && <span className="you-tag">YOU</span>}
-                          </span>
-                          <strong className="home-player-score">{entry.score.toLocaleString()}</strong>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </>
-              )}
-              <div className="home-leaderboard-footer">
-                <span>TOP 10 PLAYERS · {leaderboardMode === 'reflex' ? 'REFLEX RUSH' : 'MEMORY CHALLENGE'}</span>
-                <span>PLAY. SCORE. CLIMB.</span>
-              </div>
-            </section>
+            <button
+              className="secondary-button"
+              onClick={() => openLeaderboard('reflex')}
+            >
+              <Trophy size={19} />
+              GLOBAL LEADERBOARD
+            </button>
 
             <div className="game-info">
 
@@ -732,7 +630,10 @@ export default function App() {
             </button>
           </div>
 
-          <button className="secondary-button" onClick={backToHome}>
+          <button
+            className="secondary-button"
+            onClick={backToHome}
+          >
             <ArrowLeft size={16} />
             BACK TO MODES
           </button>
@@ -878,7 +779,7 @@ export default function App() {
       {/* REFLEX RESULTS */}
 
       {phase === 'finished' && mode === 'reflex' && (
-        <section className="result-screen">
+        <section className="result-screen premium-results reflex-results">
 
           <div className="result-icon">
             <Trophy size={48} />
@@ -931,10 +832,17 @@ export default function App() {
 
           </div>
 
-          {stats.score > bestScore && stats.score > 0 && (
-            <p className="new-record">
-              NEW PERSONAL BEST!
-            </p>
+          {isNewRecord && (
+            <div className="record-celebration">
+              <Trophy size={23} />
+
+              <div>
+                <strong>NEW PERSONAL BEST!</strong>
+                <span>YOU JUST RAISED THE BAR!</span>
+              </div>
+
+              <Trophy size={23} />
+            </div>
           )}
 
           <button
@@ -966,7 +874,7 @@ export default function App() {
       {/* MEMORY RESULTS */}
 
       {phase === 'finished' && mode === 'memory' && (
-        <section className="result-screen">
+        <section className="result-screen premium-results memory-results">
 
           <div className="result-icon">
             <Brain size={48} />
@@ -1013,12 +921,18 @@ export default function App() {
 
           </div>
 
-          {memoryStats.score > bestMemoryScore &&
-            memoryStats.score > 0 && (
-              <p className="new-record">
-                NEW PERSONAL BEST!
-              </p>
-            )}
+          {isNewRecord && (
+            <div className="record-celebration">
+              <Trophy size={23} />
+
+              <div>
+                <strong>NEW PERSONAL BEST!</strong>
+                <span>YOU JUST RAISED THE BAR!</span>
+              </div>
+
+              <Trophy size={23} />
+            </div>
+          )}
 
           <button
             className="start-button"

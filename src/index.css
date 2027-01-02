@@ -1721,3 +1721,233 @@ main.app {
     transform: translateY(-3px);
   }
 }
+
+/* =========================================
+   PREMIUM MATCH RESULTS
+========================================= */
+
+.premium-results {
+  max-width: 850px;
+  padding: 25px 20px 40px;
+  margin: 20px auto;
+  position: relative;
+}
+
+.premium-results::before {
+  content: '';
+  position: absolute;
+  width: 450px;
+  height: 300px;
+  top: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  background: radial-gradient(
+    ellipse,
+    #00e5ff16,
+    transparent 70%
+  );
+  filter: blur(25px);
+  pointer-events: none;
+  z-index: -1;
+}
+
+.premium-results .result-icon {
+  width: 90px;
+  height: 90px;
+  border-width: 2px;
+  box-shadow:
+    0 0 25px #00e5ff30,
+    inset 0 0 20px #00e5ff12;
+  animation: resultIconFloat 3s ease-in-out infinite;
+}
+
+@keyframes resultIconFloat {
+  0%, 100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-7px);
+  }
+}
+
+.premium-results h2 {
+  margin: 16px 0 8px;
+  letter-spacing: 3px;
+  text-shadow: 0 0 25px #00e5ff30;
+}
+
+.premium-results .result-player {
+  margin-bottom: 20px;
+}
+
+.premium-results .final-score {
+  position: relative;
+  overflow: hidden;
+  padding: 35px 20px;
+  border-color: #00e5ff77;
+  background:
+    radial-gradient(ellipse at center, #00e5ff15, transparent 75%),
+    linear-gradient(135deg, #10283b, #0b1424);
+  box-shadow:
+    0 12px 35px #00000035,
+    inset 0 0 30px #00e5ff09;
+}
+
+.premium-results .final-score strong {
+  animation: scoreReveal 0.8s ease both;
+}
+
+@keyframes scoreReveal {
+  from {
+    opacity: 0;
+    transform: scale(0.7);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.premium-results .result-stats {
+  gap: 14px;
+}
+
+.premium-results .result-stats div {
+  min-height: 125px;
+  border-color: #24445d;
+  background: linear-gradient(145deg, #102033, #0b1421);
+  transition: 0.25s ease;
+}
+
+.premium-results .result-stats div:hover {
+  transform: translateY(-4px);
+  border-color: var(--cyan);
+  box-shadow: 0 0 20px #00e5ff15;
+}
+
+.premium-results .result-stats svg {
+  width: 24px;
+  height: 24px;
+}
+
+.premium-results .result-stats strong {
+  font-size: 23px;
+}
+
+.record-celebration {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 15px;
+  margin: 22px auto;
+  padding: 18px;
+  max-width: 480px;
+  border: 1px solid #ffd16688;
+  border-radius: 12px;
+  color: #ffd166;
+  background: linear-gradient(100deg, #ffd16612, #ff9f4315);
+  box-shadow: 0 0 25px #ffd16618;
+  animation: recordPop 0.6s ease both;
+}
+
+@keyframes recordPop {
+  from {
+    opacity: 0;
+    transform: scale(0.85);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.record-celebration div {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.record-celebration strong {
+  font-family: 'Orbitron', sans-serif;
+  font-size: 13px;
+  letter-spacing: 1px;
+}
+
+.record-celebration span {
+  color: #f5dca3;
+  font-size: 11px;
+  letter-spacing: 1px;
+}
+
+.premium-results > .start-button,
+.premium-results > .secondary-button {
+  margin-top: 12px;
+}
+
+.premium-results > .secondary-button {
+  width: 100%;
+  max-width: 420px;
+  margin-left: auto;
+  margin-right: auto;
+  display: flex;
+}
+
+.memory-results .result-icon {
+  color: #c4b5fd;
+  border-color: #a78bfa88;
+  background: #a78bfa18;
+  box-shadow: 0 0 30px #a78bfa25;
+}
+
+.memory-results .final-score {
+  border-color: #a78bfa77;
+  background:
+    radial-gradient(ellipse at center, #a78bfa18, transparent 75%),
+    linear-gradient(135deg, #211a3b, #0b1424);
+}
+
+.memory-results .final-score strong {
+  color: #c4b5fd;
+  text-shadow: 0 0 25px #a78bfa55;
+}
+
+.memory-results .result-stats div:hover {
+  border-color: #a78bfa;
+  box-shadow: 0 0 20px #a78bfa18;
+}
+
+@media (max-width: 600px) {
+  .premium-results {
+    padding: 15px 5px 30px;
+  }
+
+  .premium-results .final-score {
+    padding: 28px 15px;
+  }
+
+  .premium-results .result-stats {
+    gap: 9px;
+  }
+
+  .premium-results .result-stats div {
+    min-height: 110px;
+    padding: 13px 6px;
+  }
+
+  .record-celebration {
+    gap: 9px;
+    padding: 14px 8px;
+  }
+
+  .record-celebration strong {
+    font-size: 11px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .premium-results .result-icon,
+  .premium-results .final-score strong,
+  .record-celebration {
+    animation: none;
+  }
+}
