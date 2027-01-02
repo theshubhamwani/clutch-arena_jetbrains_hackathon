@@ -80,7 +80,6 @@ export default function App() {
   const nickname = profile?.username ?? 'PLAYER';
 
   const [stats, setStats] = useState<GameStats>(initialStats);
-
   const [memoryStats, setMemoryStats] =
     useState<MemoryStats>(initialMemoryStats);
 
@@ -95,10 +94,9 @@ export default function App() {
 
   const [isNewRecord, setIsNewRecord] = useState(false);
 
-  // Prevent duplicate score submissions.
   const scoreSubmittedRef = useRef(false);
 
-  // LEADERBOARD
+  // FULL LEADERBOARD
 
   const [leaderboardMode, setLeaderboardMode] =
     useState<GameMode>('reflex');
@@ -110,7 +108,22 @@ export default function App() {
     useState(false);
 
   const [leaderboardError, setLeaderboardError] = useState('');
+
   const [submitMessage, setSubmitMessage] = useState('');
+
+  // HOME LEADERBOARD
+
+  const [homeLeaderboardMode, setHomeLeaderboardMode] =
+    useState<GameMode>('reflex');
+
+  const [homeLeaderboardEntries, setHomeLeaderboardEntries] =
+    useState<LeaderboardEntry[]>([]);
+
+  const [homeLeaderboardLoading, setHomeLeaderboardLoading] =
+    useState(true);
+
+  const [homeLeaderboardError, setHomeLeaderboardError] =
+    useState('');
 
   // LOAD PLAYER PROFILE
 
@@ -183,7 +196,7 @@ export default function App() {
     };
   }, []);
 
-  // LOAD PLAYER PERSONAL BESTS FROM SUPABASE
+  // LOAD PLAYER PERSONAL BESTS
 
   useEffect(() => {
     let active = true;
@@ -226,6 +239,53 @@ export default function App() {
     };
   }, [userId]);
 
+  // LOAD HOME LEADERBOARD
+
+  useEffect(() => {
+    let active = true;
+
+    async function loadHomeLeaderboard() {
+      if (!userId) return;
+
+      const result = await getTopScores(homeLeaderboardMode);
+
+      if (!active) return;
+
+      setHomeLeaderboardEntries(result.data);
+      setHomeLeaderboardError(result.error || '');
+      setHomeLeaderboardLoading(false);
+    }
+
+    void loadHomeLeaderboard();
+
+    return () => {
+      active = false;
+    };
+  }, [userId, homeLeaderboardMode, phase]);
+
+  // REFRESH HOME LEADERBOARD
+
+  const refreshHomeLeaderboard = async () => {
+    setHomeLeaderboardLoading(true);
+    setHomeLeaderboardError('');
+
+    const result = await getTopScores(homeLeaderboardMode);
+
+    setHomeLeaderboardEntries(result.data);
+    setHomeLeaderboardError(result.error || '');
+    setHomeLeaderboardLoading(false);
+  };
+
+  // CHANGE HOME LEADERBOARD MODE
+
+  const changeHomeLeaderboardMode = (selectedMode: GameMode) => {
+    if (selectedMode === homeLeaderboardMode) return;
+
+    setHomeLeaderboardMode(selectedMode);
+    setHomeLeaderboardLoading(true);
+    setHomeLeaderboardError('');
+  };
+
   // LOGOUT
 
   const handleLogout = async () => {
@@ -248,7 +308,6 @@ export default function App() {
     setSubmitMessage('');
     setIsNewRecord(false);
 
-    // Allow one submission for the new round.
     scoreSubmittedRef.current = false;
 
     if (selectedMode === 'reflex') {
@@ -260,7 +319,7 @@ export default function App() {
     setPhase('playing');
   };
 
-  // LOAD LEADERBOARD
+  // LOAD FULL LEADERBOARD
 
   const openLeaderboard = async (selectedMode: GameMode) => {
     setLeaderboardMode(selectedMode);
@@ -282,7 +341,9 @@ export default function App() {
     score: number,
     level: number
   ) => {
-    setSubmitMessage('Submitting your score to the global leaderboard...');
+    setSubmitMessage(
+      'Submitting your score to the global leaderboard...'
+    );
 
     try {
       const result = await submitScore(
@@ -302,7 +363,6 @@ export default function App() {
         'Your score was successfully submitted to the global leaderboard!'
       );
 
-      // Refresh personal bests from the database.
       const statsResult = await getPlayerStats();
 
       if (!statsResult.error) {
@@ -329,12 +389,10 @@ export default function App() {
   // REFLEX GAME FINISH
 
   const finishReflexGame = (finalStats: GameStats) => {
-    // Prevent accidental duplicate submissions.
     if (scoreSubmittedRef.current) return;
 
     scoreSubmittedRef.current = true;
 
-    // Capture the record before Supabase updates the best score.
     setIsNewRecord(
       finalStats.score > bestScore &&
       finalStats.score > 0
@@ -353,12 +411,10 @@ export default function App() {
   // MEMORY GAME FINISH
 
   const finishMemoryGame = (finalStats: MemoryStats) => {
-    // Prevent accidental duplicate submissions.
     if (scoreSubmittedRef.current) return;
 
     scoreSubmittedRef.current = true;
 
-    // Capture the record before Supabase updates the best score.
     setIsNewRecord(
       finalStats.score > bestMemoryScore &&
       finalStats.score > 0
@@ -423,6 +479,15 @@ export default function App() {
     );
   }
 
+  // HOME LEADERBOARD PODIUM
+
+  const podiumEntries = homeLeaderboardEntries.slice(0, 3);
+
+  const remainingEntries = homeLeaderboardEntries.slice(3, 10);
+
+  const isCurrentPlayer = (entry: LeaderboardEntry) =>
+    entry.nickname.toLowerCase() === nickname.toLowerCase();
+
   return (
     <main className="app">
 
@@ -445,8 +510,6 @@ export default function App() {
           <Trophy size={18} />
           <span>REFLEX BEST: {bestScore}</span>
         </div>
-
-        {/* PLAYER ACCOUNT */}
 
         <div className="player-account">
           <div>
@@ -567,13 +630,233 @@ export default function App() {
 
             </div>
 
-            <button
-              className="secondary-button"
-              onClick={() => openLeaderboard('reflex')}
-            >
-              <Trophy size={19} />
-              GLOBAL LEADERBOARD
-            </button>
+            {/* HOME GLOBAL LEADERBOARD */}
+
+            <section className="home-leaderboard">
+
+              <div className="home-leaderboard-heading">
+
+                <div>
+                  <span className="section-label">
+                    COMPETE WITH THE BEST
+                  </span>
+
+                  <h3>GLOBAL LEADERBOARD</h3>
+
+                  <p>THE TOP PLAYERS IN CLUTCH ARENA</p>
+                </div>
+
+                <button
+                  className="leaderboard-refresh"
+                  onClick={() => {
+                    void refreshHomeLeaderboard();
+                  }}
+                  disabled={homeLeaderboardLoading}
+                  title="Refresh leaderboard"
+                >
+                  <RefreshCw
+                    size={16}
+                    className={
+                      homeLeaderboardLoading
+                        ? 'refresh-spinning'
+                        : ''
+                    }
+                  />
+                  <span>REFRESH</span>
+                </button>
+
+              </div>
+
+              {/* GAME MODE TABS */}
+
+              <div className="home-leaderboard-tabs">
+
+                <button
+                  className={`leaderboard-tab ${
+                    homeLeaderboardMode === 'reflex'
+                      ? 'active'
+                      : ''
+                  }`}
+                  onClick={() =>
+                    changeHomeLeaderboardMode('reflex')
+                  }
+                >
+                  <Crosshair size={16} />
+                  REFLEX RUSH
+                </button>
+
+                <button
+                  className={`leaderboard-tab ${
+                    homeLeaderboardMode === 'memory'
+                      ? 'active'
+                      : ''
+                  }`}
+                  onClick={() =>
+                    changeHomeLeaderboardMode('memory')
+                  }
+                >
+                  <Brain size={16} />
+                  MEMORY CHALLENGE
+                </button>
+
+              </div>
+
+              {/* LOADING */}
+
+              {homeLeaderboardLoading && (
+                <div className="home-leaderboard-message">
+                  <RefreshCw
+                    size={20}
+                    className="refresh-spinning"
+                  />
+                  <p>LOADING GLOBAL RANKINGS...</p>
+                </div>
+              )}
+
+              {/* ERROR */}
+
+              {!homeLeaderboardLoading &&
+                homeLeaderboardError && (
+                  <div className="home-leaderboard-message">
+                    <p>{homeLeaderboardError}</p>
+                  </div>
+                )}
+
+              {/* EMPTY STATE */}
+
+              {!homeLeaderboardLoading &&
+                !homeLeaderboardError &&
+                homeLeaderboardEntries.length === 0 && (
+                  <div className="home-leaderboard-empty">
+                    <Trophy size={36} />
+                    <strong>NO SCORES YET</strong>
+                    <span>
+                      Be the first player to claim the top spot!
+                    </span>
+                  </div>
+                )}
+
+              {/* LEADERBOARD DATA */}
+
+              {!homeLeaderboardLoading &&
+                !homeLeaderboardError &&
+                homeLeaderboardEntries.length > 0 && (
+                  <>
+
+                    {/* TOP THREE PODIUM */}
+
+                    <div className="leaderboard-podium">
+
+                      {podiumEntries.map((entry, index) => (
+                        <div
+                          className={`podium-card podium-rank-${index + 1}`}
+                          key={entry.id}
+                        >
+
+                          <span className="podium-medal">
+                            {index === 0
+                              ? '🥇'
+                              : index === 1
+                                ? '🥈'
+                                : '🥉'}
+                          </span>
+
+                          <span className="podium-rank-label">
+                            {index === 0
+                              ? '1ST PLACE'
+                              : index === 1
+                                ? '2ND PLACE'
+                                : '3RD PLACE'}
+                          </span>
+
+                          <strong className="podium-player">
+                            {entry.nickname}
+
+                            {isCurrentPlayer(entry) && (
+                              <span className="you-tag">
+                                YOU
+                              </span>
+                            )}
+                          </strong>
+
+                          <strong className="podium-score">
+                            {entry.score}
+                          </strong>
+
+                        </div>
+                      ))}
+
+                    </div>
+
+                    {/* RANKS 4 TO 10 */}
+
+                    {remainingEntries.length > 0 && (
+                      <div className="home-leaderboard-table">
+
+                        <div className="home-leaderboard-table-head">
+                          <span>RANK</span>
+                          <span>PLAYER</span>
+                          <span>SCORE</span>
+                        </div>
+
+                        {remainingEntries.map((entry, index) => (
+                          <div
+                            className={`home-leaderboard-row ${
+                              isCurrentPlayer(entry)
+                                ? 'current-player-row'
+                                : ''
+                            }`}
+                            key={entry.id}
+                          >
+
+                            <span className="home-rank-number">
+                              #{index + 4}
+                            </span>
+
+                            <span className="home-player-name">
+                              {entry.nickname}
+
+                              {isCurrentPlayer(entry) && (
+                                <span className="you-tag">
+                                  YOU
+                                </span>
+                              )}
+                            </span>
+
+                            <strong className="home-player-score">
+                              {entry.score}
+                            </strong>
+
+                          </div>
+                        ))}
+
+                      </div>
+                    )}
+
+                  </>
+                )}
+
+              <div className="home-leaderboard-footer">
+                <span>CLUTCH ARENA RANKINGS</span>
+                <span>TOP 10 PLAYERS</span>
+              </div>
+
+              <button
+                className="secondary-button"
+                style={{
+                  width: '100%',
+                  maxWidth: 'none',
+                  marginTop: '18px'
+                }}
+                onClick={() =>
+                  openLeaderboard(homeLeaderboardMode)
+                }
+              >
+                <Trophy size={17} />
+                VIEW FULL LEADERBOARD
+              </button>
+
+            </section>
 
             <div className="game-info">
 
@@ -960,7 +1243,7 @@ export default function App() {
         </section>
       )}
 
-      {/* GLOBAL LEADERBOARD */}
+      {/* FULL GLOBAL LEADERBOARD */}
 
       {phase === 'leaderboard' && (
         <section className="result-screen leaderboard-screen">
